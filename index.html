@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#211C18">
+  <meta name="description" content="Crispy Shell ASMR Lab — 26 photorealistic tactile dishes, 85 real CC0 ASMR cracking & oozing sounds, playable instantly on mobile and desktop.">
+  <title>万物脆脆壳 · Crispy Shell ASMR Lab</title>
+  <link rel="icon" type="image/webp" href="./assets/img/brulee_intact.webp">
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #E8DFD1;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Helvetica Neue", sans-serif;
+    }
+
+    #shell {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      background: #E8DFD1;
+    }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #E8DFD1;
+    }
+
+    #game {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+    }
+
+    #game.dragging {
+      cursor: grabbing;
+    }
+
+    #desktop-caption {
+      display: none;
+    }
+
+    /* Hidden probe for CSS env(safe-area-inset-*) measurement */
+    #safe-probe {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      padding: var(--sat) var(--sar) var(--sab) var(--sal);
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* PC Desktop & wide itch.io embed frame: center a refined 9:16 portrait studio canvas */
+    @media (min-width: 621px) and (min-aspect-ratio: 68/100) {
+      html, body, #shell {
+        background:
+          radial-gradient(ellipse 68% 62% at 50% 46%, rgba(196, 154, 108, 0.16) 0%, rgba(44, 37, 32, 0.0) 68%),
+          radial-gradient(circle at 50% 18%, #2E2722 0%, #1F1A17 58%, #151210 100%);
+      }
+
+      #shell {
+        padding: 16px 20px;
+        gap: 12px;
+      }
+
+      #stage {
+        height: min(calc(100dvh - 36px), 900px);
+        width: auto;
+        aspect-ratio: 9 / 16;
+        max-width: calc(100vw - 32px);
+        max-height: calc(100dvh - 36px);
+        border-radius: 26px;
+        border: 1px solid rgba(255, 245, 232, 0.14);
+        box-shadow:
+          0 30px 84px rgba(0, 0, 0, 0.56),
+          0 10px 26px rgba(0, 0, 0, 0.34),
+          0 0 0 1px rgba(0, 0, 0, 0.38),
+          inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      }
+    }
+
+    @media (min-width: 900px) and (min-height: 760px) and (min-aspect-ratio: 95/100) {
+      #stage {
+        height: min(calc(100dvh - 76px), 880px);
+        max-height: calc(100dvh - 76px);
+      }
+
+      #desktop-caption {
+        display: block;
+        color: rgba(242, 231, 214, 0.58);
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-align: center;
+        white-space: nowrap;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="shell">
+    <div id="stage">
+      <canvas id="game" aria-label="万物脆脆壳 · Crispy Shell ASMR Lab"></canvas>
+    </div>
+    <div id="desktop-caption">CRISPY SHELL ASMR · 万物脆脆壳 · 26 道写实酥脆赏味实验室 · 点击敲壳 / 拖拽挖流心</div>
+  </div>
+  <div id="safe-probe" aria-hidden="true"></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
