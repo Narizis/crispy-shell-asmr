@@ -1,7 +1,7 @@
-// Complete 28-Dish ASMR Tasting Lab Scene (scenes/detail.js)
+// Complete 29-Dish ASMR Tasting Lab Scene (scenes/detail.js)
 // Stage 1: Sweet-spot tension cracking (85% dramatic auto-shatter) + 3-spoon Chef's Challenge
 // Stage 2: Bespoke swipe/tap ooze climax per dish + hidden secret fillings
-// Stage 3: Apple-minimalist frosted Tasting Card, Daily Special stamps, Receipt & 28 photographic saucers.
+// Stage 3: Apple-minimalist frosted Tasting Card, Daily Special stamps, Receipt & 29 photographic saucers.
 
 import { CATEGORIES, CUTLERY, DISHES, getDishesByCategory } from '../game/config.js';
 import { dateOf, localDay, special } from '../game/chef.js';
@@ -30,6 +30,8 @@ export function createDetailScene(engine, audio, store) {
   let cutleryRects = [];
   let categoryRects = [];
   let saucerRects = [];
+  let saucerPage = 0, pageButton = null, tray = null;
+  let shownDishes = [];
   let finishStage2Rect = null;
   let cardLayout = null;
   let chefRects = [], panelButtons = [];
@@ -59,13 +61,26 @@ export function createDetailScene(engine, audio, store) {
     return !d.availableFrom || d.availableFrom <= day;
   }
 
+  function showSelectedPage() {
+    const dishes = currentCategoryDishes();
+    saucerPage = dishes.length > 5 ? Math.max(0, Math.floor(dishes.indexOf(engine.currentDish()) / 4)) : 0;
+    computeLayout();
+  }
+
+  function flipTray(direction) {
+    const pages = Math.ceil(currentCategoryDishes().length / 4);
+    saucerPage = (saucerPage + direction + pages) % pages;
+    computeLayout();
+    audio.play('ui_tap', { volume: 0.48 });
+  }
+
   function refreshDay() {
     const key = localDay();
     if (day === key) return;
     day = key;
     today = special(day);
     month = day.slice(0, 7);
-    computeLayout();
+    showSelectedPage();
   }
 
   function chooseDaily() {
@@ -73,7 +88,7 @@ export function createDetailScene(engine, audio, store) {
     panel = null;
     if (engine.currentDish() !== today || engine.state.challenge || engine.state.stage === 3) {
       selectDishByGlobalIndex(DISHES.indexOf(today));
-    }
+    } else showSelectedPage();
   }
 
   function panelTap(tapped) {
@@ -138,12 +153,16 @@ export function createDetailScene(engine, audio, store) {
     const saucerY = Math.min(safe.bottom - saucerH - 8, 1342);
     const sBand = app.centeredBand(saucerY, saucerY + saucerH, 8);
     const visibleDishes = currentCategoryDishes();
-    const sCount = Math.max(1, visibleDishes.length);
-    const sGap = sCount === 6 ? 6 : 12;
-    const sTotalW = Math.min(sCount === 6 ? 660 : 628, Math.max(88 * sCount + sGap * (sCount - 1), sBand.width));
-    const sW = (sTotalW - sGap * (sCount - 1)) / sCount;
+    const paged = visibleDishes.length > 5;
+    shownDishes = paged ? visibleDishes.slice(saucerPage * 4, saucerPage * 4 + 4) : visibleDishes;
+    const sCount = Math.max(1, shownDishes.length);
+    const sGap = 12;
+    const sTotalW = Math.min(paged ? 660 : 628, Math.max(488, sBand.width));
+    const sW = (sTotalW - (paged ? 100 : 0) - sGap * (sCount - 1)) / sCount;
     const sStartX = cx - sTotalW * 0.5;
-    saucerRects = visibleDishes.map((_, i) => ({
+    tray = { x: sStartX, y: saucerY, w: sTotalW, h: saucerH };
+    pageButton = paged ? { x: sStartX + sTotalW - 88, y: saucerY, w: 88, h: saucerH } : null;
+    saucerRects = shownDishes.map((_, i) => ({
       x: sStartX + i * (sW + sGap),
       y: saucerY,
       w: sW,
@@ -212,7 +231,7 @@ export function createDetailScene(engine, audio, store) {
     activeCategoryId = engine.currentDish().category || CATEGORIES[0].id;
     tabFrom = tabPosition = CATEGORIES.findIndex(c => c.id === activeCategoryId);
     engine.preloadCategory(activeCategoryId, available);
-    computeLayout();
+    showSelectedPage();
     readyPlayable = true;
   }
 
@@ -270,7 +289,7 @@ export function createDetailScene(engine, audio, store) {
     engine.resetDish(idx, false, challenge);
     activeCategoryId = engine.currentDish().category || CATEGORIES[0].id;
     engine.preloadCategory(activeCategoryId, available);
-    computeLayout();
+    showSelectedPage();
   }
 
   function handleStage3Tap(p) {
@@ -339,7 +358,13 @@ export function createDetailScene(engine, audio, store) {
       }
 
       const moved = start ? Math.hypot(p.x - start.x, p.y - start.y) : 0;
-      if (!start || start.moved || moved >= 32 || start.stage !== engine.state.stage || !app.isPointInteractive(p, 0)) return false;
+      if (!start || start.stage !== engine.state.stage || !app.isPointInteractive(p, 0)) return false;
+      if (pageButton && !start.panel && !panel && !engine.state.result && start.stage !== 3 &&
+          hitTestRect(start, tray) && Math.abs(p.x - start.x) > Math.max(64, Math.abs(p.y - start.y) * 2)) {
+        flipTray(p.x < start.x ? 1 : -1);
+        return true;
+      }
+      if (start.moved || moved >= 32) return false;
       const tapped = rect => hitTestRect(start, rect) && hitTestRect(p, rect);
       if (start.panel !== panel) return true;
       if (panel) {
@@ -422,10 +447,13 @@ export function createDetailScene(engine, audio, store) {
       }
 
       // Dish saucers
-      const catDishes = currentCategoryDishes();
+      if (tapped(pageButton)) {
+        flipTray(1);
+        return true;
+      }
       for (let i = 0; i < saucerRects.length; i++) {
         if (tapped(saucerRects[i])) {
-          const picked = catDishes[i];
+          const picked = shownDishes[i];
           if (!picked) continue;
           const globalIdx = DISHES.findIndex((x) => x.id === picked.id);
           if (globalIdx >= 0 && globalIdx !== engine.state.dishIndex) {
@@ -450,6 +478,7 @@ export function createDetailScene(engine, audio, store) {
   }
 
   function hitTestAnyChrome(p) {
+    if (pageButton && hitTestRect(p, tray)) return true;
     if (chefRects.some(r => hitTestRect(p, r))) return true;
     if (hitTestRect(p, muteRect)) return true;
     if (engine.state.stage === 2 && engine.state.oozeProgress >= 0.40 && finishStage2Rect && hitTestRect(p, finishStage2Rect)) return true;
@@ -574,7 +603,13 @@ export function createDetailScene(engine, audio, store) {
     // Categories and photographic dish saucers
     if (engine.state.stage !== 3) {
       drawCategoryTabs(ctx, CATEGORIES, categoryRects, activeCategoryId, tastedIds, DISHES, tabPosition);
-      drawDishSaucers(ctx, currentCategoryDishes(), saucerRects, d.id, engine.dishImages, tastedIds);
+      drawDishSaucers(ctx, shownDishes, saucerRects, d.id, engine.dishImages, tastedIds);
+      if (pageButton) {
+        const x = pageButton.x + 44, y = pageButton.y;
+        drawGlassPill(ctx, x - 40, y + 20, 80, 80);
+        drawFittedText(ctx, saucerPage ? '‹' : '›', x, y + 56, 56, 50, '500', INK_PRIMARY, 'center');
+        drawFittedText(ctx, saucerPage ? '返回' : '更多', x, y + 132, 84, 20, '600', INK_PRIMARY, 'center');
+      }
     }
 
     // Tasting card

@@ -13,6 +13,7 @@ const materials = {
   roast_pork: [13, 0xffb938, 0x993206],
   guobaorou: [16, 0xffbd48, 0x913e0b],
   eggplant: [23, 0xffda83, 0x61220f, true],
+  green_eggplant: [29, 0xfff9da, 0x9e7727, true],
   croissant: [25, 0xb6c754, 0x45520c],
   oil: [17, 0xff7614, 0xa01502],
   matcha: [22, 0x8fae38, 0x233907],

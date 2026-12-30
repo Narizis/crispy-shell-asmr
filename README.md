@@ -3,14 +3,14 @@
 **Play instantly in your browser (Mobile & Desktop):**  
 👉 **https://narizis.github.io/crispy-shell-asmr/**
 
-A minimalist tactile food ASMR web experience featuring **28 photorealistic studio dishes** across **6 categories** (including **Dongbei Crispy Sweet & Sour Pork · 东北老式锅包肉** and **Braised Eggplant with Minced Pork · 肉末茄子**), **85 real CC0 44.1kHz 3-layer ASMR sound effects**, Voronoi shell-fracturing physics, height-field scooping & sauce trails, daily chef specials, stamp calendar, hidden secret fillings, and the 3-spoon Chef's Challenge.
+A minimalist tactile food ASMR web experience featuring **29 photorealistic studio dishes** across **6 categories** (including **Dongbei Crispy Sweet & Sour Pork · 东北老式锅包肉**, **Braised Eggplant with Minced Pork · 肉末茄子**, and **Crispy Green Eggplant · 风味茄子**), **85 real CC0 44.1kHz 3-layer ASMR sound effects**, Voronoi shell-fracturing physics, height-field scooping & sauce trails, daily chef specials, stamp calendar, hidden secret fillings, and the 3-spoon Chef's Challenge.
 
 ---
 
 ## Highlights · 特色亮点
 
-- **28 Photorealistic Dishes / 28 道写实酥脆美食** across 6 tasting categories:
-  - **硬菜 Savory**: **Guo Bao Rou (`东北老式锅包肉` · NEW)**, **Braised Eggplant (`肉末茄子` · NEW)**, Salted Duck Egg (`流心红油咸鸭蛋` — chance for double-yolk!), Crab Roe Guoba (`黄金锅巴蟹黄豆腐煲`), Crispy Roast Pork (`黄金脆皮烧肉方砖`), Truffle Puff Soup (`法式酥皮黑松露浓汤`)
+- **29 Photorealistic Dishes / 29 道写实酥脆美食** across 6 tasting categories:
+  - **硬菜 Savory**: **Guo Bao Rou (`东北老式锅包肉` · NEW)**, **Braised Eggplant (`肉末茄子` · NEW)**, **Crispy Green Eggplant (`风味茄子` · NEW)**, Salted Duck Egg (`流心红油咸鸭蛋` — chance for double-yolk!), Crab Roe Guoba (`黄金锅巴蟹黄豆腐煲`), Crispy Roast Pork (`黄金脆皮烧肉方砖`), Truffle Puff Soup (`法式酥皮黑松露浓汤`)
   - **果冰 Fruit & Ice**: Shine Muscat Grape (`冰脆阳光玫瑰青提`), Frosted Blueberry (`霜糖冻脆超大蓝莓`), Caramel Banana (`焦糖厚巧脆皮香蕉`), Almond Magnum (`厚脆杏仁黑巧梦龙雪糕`), Tanghulu Strawberry (`冰糖琉璃草莓`)
   - **萌趣 Cute & Limited**: Orange Jelly Carrot (`呆萌大眼胡萝卜`), Milk & Strawberry Lamb (`白巧糖霜脆皮小羊`), Wax Juice Candy (`爆款蜂蜡爆汁糖`), Popping Candy Egg (`跳跳糖彩绘脆巧蛋`), Gold Ingot Blind Box (`鎏金元宝脆巧盲盒`), Campfire S'mores (`篝火脆壳烤棉花糖`)
   - **酥点 Pastry**: Pistachio Croissant (`爆浆开心果千层可颂`), Galette des Rois (`法式国王饼` — with hidden royal fève crown easter egg), Mille-Feuille (`法式焦糖拿破仑千层`), Choux Craquelin (`法式酥皮爆浆大泡芙`)
@@ -21,8 +21,8 @@ A minimalist tactile food ASMR web experience featuring **28 photorealistic stud
 - **3-Stage Tasting Ritual**:
   1. **Tap to Crack** — Aim at glowing tension sweet spots to trigger chain Voronoi fractures and crisp hit-stop feedback.
   2. **Swipe & Scoop** — Interact with dish-specific oozing cores (dipping & tearing sweet-sour Guo Bao Rou pork tenderloin, custard trails, red egg oil bursts, popping candy crackles, colliding gold coins & fortune slips, royal fève hunt).
-  3. **Tasting Card & Cutlery Unlocks** — Earn `S` / `SS` / `SSS` grades, collect all 28 tastings and monthly stamps in `localStorage`, and unlock 4 handcrafted utensils (Silver Spoon, Gold Spoon, Wood Mallet, Jade Spoon).
-- **Lightweight & Zero-Build**: Pure HTML5 Canvas + ES Modules + alpha-clean WebP textures (~4.8 MB total), strictly relative paths, mobile full-screen + desktop 9:16 studio framing.
+  3. **Tasting Card & Cutlery Unlocks** — Earn `S` / `SS` / `SSS` grades, collect all 29 tastings and monthly stamps in `localStorage`, and unlock 4 handcrafted utensils (Silver Spoon, Gold Spoon, Wood Mallet, Jade Spoon).
+- **Lightweight & Zero-Build**: Pure HTML5 Canvas + ES Modules + alpha-clean WebP textures (~4.9 MB total), strictly relative paths, mobile full-screen + desktop 9:16 studio framing.
 
 ## Controls · 玩法操作
 

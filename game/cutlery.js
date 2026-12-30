@@ -71,6 +71,7 @@ export function createCutleryActor() {
       guoba: ['#F6B238', '#C8520E'],
       guobaorou: ['#FFE1BE', '#CF791C'],
       eggplant: ['#EFCA80', '#743016'],
+      green_eggplant: ['#FFFADE', '#C1A343'],
       roast_pork: ['#E8AF3C', '#9E5414'],
       truffle_soup: ['#EDE2CB', '#8A6B3E'],
       tanghulu: ['#D93B48', '#FF6E7A'],

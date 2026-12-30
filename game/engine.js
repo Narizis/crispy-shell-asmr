@@ -1,4 +1,4 @@
-// Shared ASMR Crispy Lab engine for the 28-dish tasting studio.
+// Shared ASMR Crispy Lab engine for the 29-dish tasting studio.
 // Implements photographic Voronoi clipped-texture shattering, 30ms hit-stop, sweet-spot critical chains,
 // 85% dramatic auto-shatter finale, bespoke dish ooze interactions, hidden fillings, 3-spoon challenge, and Stage 3 Tasting Card state.
 
@@ -96,7 +96,7 @@ export function createLabEngine(audio, store) {
     }
   }
 
-  // Shared gameplay state for the 28-dish ASMR tasting lab
+  // Shared gameplay state for the 29-dish ASMR tasting lab
   const state = {
     dishIndex: 0,
     stage: 1,              // 1: cracking, 2: ooze climax, 3: tasting card
@@ -499,12 +499,14 @@ export function createLabEngine(audio, store) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = (75 + Math.random() * 270) * (spread || 1);
+      const sesame = d.id === 'green_eggplant' && i % 2 === 0;
       state.crumbs.push({
         x: sx + (Math.random() - 0.5) * 18,
         y: sy + (Math.random() - 0.5) * 18,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp - 90 - Math.random() * 90,
-        size: 1.4 + Math.random() ** 2 * (profile === pastry ? 15 : 8),
+        sesame,
+        size: sesame ? 4 + Math.random() * 3 : 1.4 + Math.random() ** 2 * (profile === pastry ? 15 : 8),
         rot: Math.random() * Math.PI,
         vrot: (Math.random() - 0.5) * 11,
         color: d.crumbColors[i % d.crumbColors.length],
@@ -917,6 +919,10 @@ export function createLabEngine(audio, store) {
   }
 
   function garnish(type, sx, sy, tap) {
+    if (type === 'green_eggplant') {
+      if (tap || Math.random() < 0.28) spawnCrumbs(sx, sy, tap ? 8 : 3, tap ? 0.52 : 0.25);
+      return;
+    }
     if (type === 'eggplant') {
       if (tap) spawnCrumbs(sx, sy, 5, 0.34);
       state.oozeParticles.push({ type: 'juice_drop', x: sx, y: sy,
@@ -2750,6 +2756,17 @@ export function createLabEngine(audio, store) {
       ctx.globalAlpha = c.alpha;
       ctx.translate(c.x, c.y);
       ctx.rotate(c.rot);
+      if (c.sesame) {
+        ctx.fillStyle = '#FFFAE1';
+        ctx.strokeStyle = '#AD782F';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, c.size, c.size * 0.47, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
       if (profile === pastry) {
         ctx.scale(1.45, 0.72);
         ctx.fillStyle = '#96501a';

@@ -1,5 +1,5 @@
 // Browser localStorage persistence with graceful in-memory fallback for sandboxed iframes.
-// Tracks tasted dishes (28 total), daily chef stamps, hidden filling discoveries, unlocked cutlery, best combo, and mute preference.
+// Tracks tasted dishes (29 total), daily chef stamps, hidden filling discoveries, unlocked cutlery, best combo, and mute preference.
 
 import { CUTLERY, DISHES } from './game/config.js';
 import { special, localDay, dateOf, fillings } from './game/chef.js';
