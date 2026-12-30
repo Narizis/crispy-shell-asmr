@@ -135,10 +135,12 @@ export function createAudioEngine() {
   const sessions = new WeakMap();
   let dishKeys = [];
 
-  // Map key -> array of { voices: HTMLAudioElement[], cursor: number }
+  // One reusable element per recorded variant.
   const pools = {};
   const lastVariantIndex = {};
-  const activePlaying = new Set();
+  const activePlaying = new Map();
+  const delayed = new Map();
+  let lastImpact = -Infinity;
 
   function makeAudio(src) {
     try {
@@ -146,7 +148,8 @@ export function createAudioEngine() {
       a.preload = 'auto';
       a.playsInline = true;
       return a;
-    } catch (_err) {
+    } catch (error) {
+      console.warn('[audio] load', src, error);
       return null;
     }
   }
@@ -155,43 +158,28 @@ export function createAudioEngine() {
     if (pools[key]) return pools[key];
     const files = SOUND_FILES[key];
     if (!files) return null;
-    const isCrack = key === 'brulee' || key === 'egg' || key === 'tanghulu' || key === 'matcha'
-      || key === 'roast' || key === 'ice' || key === 'crystal' || key === 'wax'
-      || key === 'coin' || key === 'popping' || key === 'pastry' || key === 'crit';
-    const clonesPerFile = isCrack && files.length < 3 ? 2 : 1;
-    const entries = files.map((src) => {
-      const voices = [];
-      for (let i = 0; i < clonesPerFile; i++) {
-        const a = makeAudio(src);
-        if (a) voices.push(a);
-      }
-      return { src, voices, cursor: 0 };
-    });
+    const entries = files.map(makeAudio).filter(Boolean);
     pools[key] = entries;
     return entries;
   }
 
   function preloadCore() {
-    ensurePool('brulee');
     ensurePool('crit');
     ensurePool('shell_burst');
     ensurePool('ui_tap');
-    ensurePool('utensil_silver');
   }
 
-  function preloadDish(crackKey, oozeKey) {
-    dishKeys = [crackKey, oozeKey];
-    ensurePool(crackKey);
-    ensurePool(oozeKey);
+  function preloadDish(crackKey, oozeKey, toolKey) {
+    dishKeys = [crackKey, oozeKey, toolKey];
+    for (const key of dishKeys) ensurePool(key);
     ensurePool('tasting_chime');
   }
 
   function unlock() {
     if (muted || paused) return;
     // Safari grants playback per element. Never let a late prime pause a real hit.
-    for (const key of [...dishKeys, 'crit', 'shell_burst', 'ui_tap', 'tasting_chime']) {
-      for (const entry of ensurePool(key)) {
-        const v = entry.voices[0];
+    for (const key of [...dishKeys, 'crit', 'shell_burst', 'ui_tap', 'tasting_chime', 'crown_chime']) {
+      for (const v of ensurePool(key)) {
         if (!v || primed.has(v) || activePlaying.has(v)) continue;
         primed.add(v);
         const token = {};
@@ -217,14 +205,33 @@ export function createAudioEngine() {
     }
   }
 
+  function stopVoice(voice) {
+    sessions.delete(voice);
+    activePlaying.delete(voice);
+    voice.pause();
+  }
+
   function stopAll() {
-    activePlaying.forEach((a) => {
-      try {
-        a.pause();
-        a.currentTime = 0;
-      } catch (_err) {}
-    });
-    activePlaying.clear();
+    for (const timer of delayed.values()) clearTimeout(timer);
+    delayed.clear();
+    for (const voice of activePlaying.keys()) stopVoice(voice);
+    lastImpact = -Infinity;
+  }
+
+  function strike(tool, food, pitch, combo, finale) {
+    if (muted || paused) return;
+    const now = performance.now();
+    const gap = now - lastImpact;
+    lastImpact = now;
+    const quick = gap < 155;
+    const gain = { silver: 0.68, gold: 0.58, wood: 0.93, jade: 0.76 }[tool.id];
+    play(tool.sfx, { layer: 'contact', volume: gain * (quick ? 0.8 : 1) });
+    play(food, { layer: 'shell', delay: tool.id === 'wood' ? 17 : 26,
+      volume: quick ? 0.43 : combo ? 0.59 : 0.65, playbackRate: pitch, comboStep: combo });
+    if (finale || (combo && !quick)) {
+      play(finale ? 'shell_burst' : 'crit', { layer: 'accent', delay: 56,
+        volume: finale ? 0.36 : 0.28, comboStep: combo, playbackRate: Math.min(1.18, 1 + combo * 0.035) });
+    }
   }
 
   function pickVariant(key, count, comboStep) {
@@ -243,17 +250,30 @@ export function createAudioEngine() {
     return idx;
   }
 
-  function play(key, opts) {
+  function play(key, options = {}) {
     if (muted || paused) return;
+    const layer = options.layer || 'ui';
+    if (delayed.has(layer)) {
+      clearTimeout(delayed.get(layer));
+      delayed.delete(layer);
+    }
+    if (options.delay) {
+      delayed.set(layer, setTimeout(() => {
+        delayed.delete(layer);
+        play(key, { ...options, delay: 0 });
+      }, options.delay));
+      return;
+    }
     const entries = ensurePool(key);
     if (!entries || !entries.length) return;
-    const options = opts || {};
     const variantIdx = pickVariant(key, entries.length, options.comboStep);
-    const entry = entries[variantIdx];
-    if (!entry || !entry.voices.length) return;
-
-    const voice = entry.voices[entry.cursor % entry.voices.length];
-    entry.cursor = (entry.cursor + 1) % entry.voices.length;
+    const voice = entries[variantIdx];
+    // Only fracture tails can overlap. A long scoop must not pile up on a drag.
+    const previous = [];
+    for (const [v, bus] of activePlaying) {
+      if (bus === layer) previous.push(v);
+    }
+    if (previous.length >= (layer === 'shell' ? 2 : 1)) stopVoice(previous[0]);
     const token = {};
     sessions.set(voice, token);
 
@@ -268,9 +288,9 @@ export function createAudioEngine() {
         if ('preservesPitch' in voice) voice.preservesPitch = false;
         voice.playbackRate = Math.max(0.86, Math.min(1.25, rate + Math.random() * 0.044 - 0.022));
       }
-      activePlaying.add(voice);
+      activePlaying.set(voice, layer);
       voice.onended = () => {
-        activePlaying.delete(voice);
+        if (voice.ended) activePlaying.delete(voice);
       };
       const p = voice.play();
       if (p && typeof p.catch === 'function') {
@@ -292,6 +312,11 @@ export function createAudioEngine() {
     if (muted) stopAll();
   }
 
+  function selectTool(key) {
+    dishKeys[2] = key;
+    play(key, { layer: 'contact', volume: 0.42 });
+  }
+
   function setPaused(val) {
     paused = Boolean(val);
     if (paused) stopAll();
@@ -304,6 +329,8 @@ export function createAudioEngine() {
   return {
     preloadCore,
     preloadDish,
+    selectTool,
+    strike,
     unlock,
     play,
     stopAll,

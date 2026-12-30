@@ -1,7 +1,8 @@
-// Browser localStorage persistence with graceful in-memory fallback for sandboxed iframes (e.g. itch.io).
-// Tracks tasted dishes (26 total), unlocked cutlery, best combo, and mute preference.
+// Browser localStorage persistence with graceful in-memory fallback for sandboxed iframes.
+// Tracks tasted dishes (28 total), daily chef stamps, hidden filling discoveries, unlocked cutlery, best combo, and mute preference.
 
 import { CUTLERY, DISHES } from './game/config.js';
+import { special, localDay, dateOf, fillings } from './game/chef.js';
 
 const STORAGE_KEY = 'crispy_shell_asmr_v1';
 const VALID_DISH_IDS = new Set(DISHES.map((d) => d.id));
@@ -35,6 +36,8 @@ export function createLocalStore() {
     selectedDishId: DISHES[0].id,
     selectedCutleryId: CUTLERY[0].id,
     muted: false,
+    stamps: {},
+    discoveries: {},
   };
 
   function unlockedCutleryCount() {
@@ -53,6 +56,19 @@ export function createLocalStore() {
 
   function mergeSnapshot(parsed) {
     if (!parsed || typeof parsed !== 'object') return;
+    for (const [day, entry] of Object.entries(parsed.stamps || {})) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day) && localDay(dateOf(day)) === day &&
+          entry && VALID_DISH_IDS.has(entry.id) && ['S', 'SS', 'SSS'].includes(entry.grade)) {
+        state.stamps[day] = entry;
+      }
+    }
+    for (const f of fillings) {
+      const entry = parsed.discoveries?.[f.id];
+      if (entry && VALID_DISH_IDS.has(entry.id) && typeof entry.day === 'string' &&
+          localDay(dateOf(entry.day)) === entry.day) {
+        state.discoveries[f.id] = entry;
+      }
+    }
     if (Array.isArray(parsed.tastedDishes)) {
       const merged = new Set(state.tastedDishes);
       for (let i = 0; i < parsed.tastedDishes.length; i++) {
@@ -80,6 +96,8 @@ export function createLocalStore() {
   function persist() {
     writeStorage({
       v: 1,
+      stamps: state.stamps,
+      discoveries: state.discoveries,
       tastedDishes: state.tastedDishes,
       totalTastings: state.totalTastings,
       bestCombo: state.bestCombo,
@@ -94,7 +112,17 @@ export function createLocalStore() {
     if (typeof onUpdate === 'function') onUpdate();
   }
 
-  function recordTasting(dishId, maxCombo) {
+  function discover(filling, id) {
+    if (!filling || state.discoveries[filling.id]) return;
+    state.discoveries[filling.id] = { id, day: localDay() };
+    persist();
+  }
+
+  function recordTasting(dishId, maxCombo, grade, filling, won) {
+    const day = localDay();
+    const daily = special(day).id === dishId;
+    const stamped = daily && !state.stamps[day];
+    if (stamped) state.stamps[day] = { id: dishId, grade, maxCombo, filling: filling?.id, won };
     const prevUnlocked = unlockedCutleryCount();
     if (VALID_DISH_IDS.has(dishId) && state.tastedDishes.indexOf(dishId) === -1) {
       state.tastedDishes.push(dishId);
@@ -107,7 +135,7 @@ export function createLocalStore() {
     if (afterUnlocked > prevUnlocked) {
       newlyUnlocked = CUTLERY[afterUnlocked - 1] || null;
     }
-    return newlyUnlocked;
+    return { newlyUnlocked, day, daily, stamped };
   }
 
   function setCutlery(id) {
@@ -126,6 +154,7 @@ export function createLocalStore() {
     state,
     start,
     recordTasting,
+    discover,
     isCutleryUnlocked,
     unlockedCutleryCount,
     setCutlery,

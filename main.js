@@ -1,5 +1,5 @@
-// Entry orchestrator for 《万物脆脆壳 · Crispy Shell ASMR Lab》 (Public Web & itch.io release).
-// Launches directly into the full 26-dish ASMR tasting lab with responsive mobile full-screen
+// Entry orchestrator for 《万物脆脆壳 · Crispy Shell ASMR Lab》 (Public Web release).
+// Launches directly into the full 28-dish ASMR tasting lab with responsive mobile full-screen
 // and centered desktop/iframe 9:16 studio framing, localStorage persistence, and iOS/WeChat audio unlock.
 
 import { createAudioEngine } from './game/audio.js';

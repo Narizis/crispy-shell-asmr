@@ -11,6 +11,8 @@ const materials = {
   basque: [36, 0xffedb1, 0xb56920, true],
   galette: [33, 0xf7cc79, 0x823710, true],
   roast_pork: [13, 0xffb938, 0x993206],
+  guobaorou: [16, 0xffbd48, 0x913e0b],
+  eggplant: [23, 0xffda83, 0x61220f, true],
   croissant: [25, 0xb6c754, 0x45520c],
   oil: [17, 0xff7614, 0xa01502],
   matcha: [22, 0x8fae38, 0x233907],
@@ -97,6 +99,14 @@ export function createSurface(ctx, size) {
           }
         }
         tone += grain * (scoop ? 0.13 : 0.052) + wave * 0.045;
+        if (material === materials.guobaorou) alpha *= 0.46 + 0.52 * gloss;
+        if (material === materials.eggplant) {
+          // Soft flesh piles up on the sides; soy glaze collects in the hollow.
+          const sauce = Math.max(0, depth - 0.42 + wave * 0.18);
+          tone -= sauce * 0.83;
+          gloss += sauce * Math.max(0, sun + wave * 0.6);
+          alpha = alpha * 0.58 + sauce * 0.42;
+        }
         if (grain > 0.478 && depth > 0) tone *= 0.52;
         for (let c = 0; c < 3; c++) {
           const shift = 16 - c * 8;

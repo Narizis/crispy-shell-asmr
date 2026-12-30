@@ -39,6 +39,12 @@ function clipPolygonHalfPlane(poly, mx, my, nx, ny) {
 }
 
 function buildBoundaryPolygon(shell) {
+  if (shell.outline) {
+    // Photograph coordinates in percent. Flatten curved shells for tessellation.
+    return shell.outline.map(([x, y]) => ({
+      x: x / 100, y: y / 100 + (shell.bend || 0) * (x / 100 - shell.cx) ** 2,
+    }));
+  }
   const pts = [];
   if (shell.shape === 'roundrect') {
     const cx = shell.cx;
@@ -97,20 +103,6 @@ function polygonAreaAndCentroid(poly) {
     return { area: 0, cx: sx / Math.max(1, n), cy: sy / Math.max(1, n) };
   }
   return { area, cx: cx / (3 * area2), cy: cy / (3 * area2) };
-}
-
-export function isInsideShell(shell, nx, ny) {
-  const dx = nx - shell.cx;
-  const dy = ny - shell.cy + (shell.bend || 0) * dx * dx;
-  if (shell.shape === 'roundrect') {
-    const r = Math.min(shell.corner || 0.05, shell.rx * 0.45, shell.ry * 0.45);
-    const ix = Math.max(0, Math.abs(dx) - (shell.rx - r));
-    const iy = Math.max(0, Math.abs(dy) - (shell.ry - r));
-    return ix * ix + iy * iy <= r * r;
-  }
-  const u = dx / shell.rx;
-  const v = dy / shell.ry;
-  return u * u + v * v <= 1.0;
 }
 
 export function generateShellCells(shell, count, seed) {
@@ -221,7 +213,7 @@ export function generateShellCells(shell, count, seed) {
     }
   }
 
-  // Tessellate the straight edges before bending; the same inverse maps touches.
+  // Tessellate the straight edges before bending the cells and hit contour together.
   if (shell.bend) {
     const bend = p => ({ x: p.x, y: p.y - shell.bend * (p.x - shell.cx) ** 2 });
     const contour = [];

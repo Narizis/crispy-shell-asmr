@@ -69,6 +69,8 @@ export function createCutleryActor() {
       choux: ['#F4DFB0', '#6B3416'],
       salted_egg: ['#E64D14', '#FF7E1D'],
       guoba: ['#F6B238', '#C8520E'],
+      guobaorou: ['#FFE1BE', '#CF791C'],
+      eggplant: ['#EFCA80', '#743016'],
       roast_pork: ['#E8AF3C', '#9E5414'],
       truffle_soup: ['#EDE2CB', '#8A6B3E'],
       tanghulu: ['#D93B48', '#FF6E7A'],

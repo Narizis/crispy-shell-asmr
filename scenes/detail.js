@@ -1,9 +1,11 @@
-// Complete 26-Dish ASMR Tasting Lab Scene (scenes/detail.js)
-// Stage 1: Sweet-spot tension cracking (85% dramatic auto-shatter)
-// Stage 2: Bespoke swipe/tap ooze climax per dish (scoop custard / burst red egg oil / pop berry juice / swirl matcha lava)
-// Stage 3: Apple-minimalist frosted Tasting Card + 4 unlockable studio cutlery tools + 6 category tabs & 26 photographic saucers.
+// Complete 28-Dish ASMR Tasting Lab Scene (scenes/detail.js)
+// Stage 1: Sweet-spot tension cracking (85% dramatic auto-shatter) + 3-spoon Chef's Challenge
+// Stage 2: Bespoke swipe/tap ooze climax per dish + hidden secret fillings
+// Stage 3: Apple-minimalist frosted Tasting Card, Daily Special stamps, Receipt & 28 photographic saucers.
 
 import { CATEGORIES, CUTLERY, DISHES, getDishesByCategory } from '../game/config.js';
+import { dateOf, localDay, special } from '../game/chef.js';
+import { chefBar, chefPanel } from '../game/chef-ui.js';
 import {
   FONT_STACK,
   INK_PRIMARY,
@@ -30,6 +32,11 @@ export function createDetailScene(engine, audio, store) {
   let saucerRects = [];
   let finishStage2Rect = null;
   let cardLayout = null;
+  let chefRects = [], panelButtons = [];
+  let panel = null, ticketDay = null;
+  let day = localDay(), today = special(day), month = day.slice(0, 7);
+  let clockCheck = 0;
+  let resultAge = 0;
   let lockHintTimer = 0;
   let lockHintText = '';
 
@@ -45,7 +52,53 @@ export function createDetailScene(engine, audio, store) {
   const spring = t => Math.exp(-12 * t) * (Math.cos(15 * t) + 0.8 * Math.sin(15 * t));
 
   function currentCategoryDishes() {
-    return getDishesByCategory(activeCategoryId);
+    return getDishesByCategory(activeCategoryId).filter(available);
+  }
+
+  function available(d) {
+    return !d.availableFrom || d.availableFrom <= day;
+  }
+
+  function refreshDay() {
+    const key = localDay();
+    if (day === key) return;
+    day = key;
+    today = special(day);
+    month = day.slice(0, 7);
+    computeLayout();
+  }
+
+  function chooseDaily() {
+    refreshDay();
+    panel = null;
+    if (engine.currentDish() !== today || engine.state.challenge || engine.state.stage === 3) {
+      selectDishByGlobalIndex(DISHES.indexOf(today));
+    }
+  }
+
+  function panelTap(tapped) {
+    const button = panelButtons.find(tapped);
+    if (!button) return;
+    const action = button.action;
+    panel = null;
+    if (action === 'daily') chooseDaily();
+    if (action === 'start' || action === 'free') {
+      selectDishByGlobalIndex(engine.state.dishIndex, action === 'start');
+    }
+    if (action === 'continue') engine.state.result = null;
+    if (action === 'calendar' || action === 'prev' || action === 'next') {
+      const cursor = dateOf(action === 'calendar' ? day : month + '-01');
+      if (action !== 'calendar') cursor.setMonth(cursor.getMonth() + (action === 'prev' ? -1 : 1));
+      month = localDay(cursor).slice(0, 7);
+      panel = 'calendar';
+    }
+    if (action === 'ticket' && store.state.stamps[day]) {
+      ticketDay = day;
+      engine.ensureDishImages(store.state.stamps[day].id, false);
+      panel = 'receipt';
+    }
+    panelButtons = [];
+    audio.play('ui_tap', { volume: 0.55 });
   }
 
   function computeLayout() {
@@ -75,15 +128,19 @@ export function createDetailScene(engine, audio, store) {
       w: itemW,
       h: 88,
     }));
+    const chefW = (totalW - 20) / 3;
+    chefRects = [0, 1, 2].map(i => ({
+      x: startX + i * (chefW + 10), y: cutY + 88, w: chefW, h: 88,
+    }));
 
     // Photographic dish saucers for the active category
     const saucerH = 146;
     const saucerY = Math.min(safe.bottom - saucerH - 8, 1342);
     const sBand = app.centeredBand(saucerY, saucerY + saucerH, 8);
-    const sTotalW = Math.min(628, Math.max(488, sBand.width));
-    const sGap = 12;
     const visibleDishes = currentCategoryDishes();
     const sCount = Math.max(1, visibleDishes.length);
+    const sGap = sCount === 6 ? 6 : 12;
+    const sTotalW = Math.min(sCount === 6 ? 660 : 628, Math.max(88 * sCount + sGap * (sCount - 1), sBand.width));
     const sW = (sTotalW - sGap * (sCount - 1)) / sCount;
     const sStartX = cx - sTotalW * 0.5;
     saucerRects = visibleDishes.map((_, i) => ({
@@ -120,7 +177,7 @@ export function createDetailScene(engine, audio, store) {
     });
 
     // Hero studio dish centered with generous negative space
-    const stageTop = cutY + 88;
+    const stageTop = cutY + 176;
     const stageBottom = finishStage2Rect.y;
     const availH = Math.max(420, stageBottom - stageTop);
     const dishSize = Math.min(652, Math.max(420, availH * 0.88));
@@ -136,6 +193,7 @@ export function createDetailScene(engine, audio, store) {
     const btnW = (cardW - 68 - btnGap) * 0.5;
     const btnY = cardY + cardH - 110;
     cardLayout = {
+      receipt: { x: cx - 150, y: cardY + cardH + 12, w: 300, h: 88 },
       card: { x: cardX, y: cardY, w: cardW, h: cardH },
       btnReplay: { x: cardX + 34, y: btnY, w: btnW, h: 88 },
       btnNext: { x: cardX + 34 + btnW + btnGap, y: btnY, w: btnW, h: 88 },
@@ -144,6 +202,8 @@ export function createDetailScene(engine, audio, store) {
 
   function mount(hostApp) {
     app = hostApp;
+    refreshDay();
+    panel = null;
     exitIndex = null;
     cardAge = exitAge = 0;
     activePointerId = null;
@@ -151,7 +211,7 @@ export function createDetailScene(engine, audio, store) {
     downPos = null;
     activeCategoryId = engine.currentDish().category || CATEGORIES[0].id;
     tabFrom = tabPosition = CATEGORIES.findIndex(c => c.id === activeCategoryId);
-    engine.preloadCategory(activeCategoryId);
+    engine.preloadCategory(activeCategoryId, available);
     computeLayout();
     readyPlayable = true;
   }
@@ -174,11 +234,26 @@ export function createDetailScene(engine, audio, store) {
   }
 
   function update(dt) {
+    clockCheck -= dt;
+    if (clockCheck <= 0) {
+      refreshDay();
+      clockCheck = 0.5;
+    }
     engine.update(dt);
     dishAge += dt;
     const target = CATEGORIES.findIndex(c => c.id === activeCategoryId);
     tabPosition = target + (tabFrom - target) * spring(dishAge);
-    if (engine.state.stage === 3) cardAge += dt;
+    if (engine.state.result && !engine.state.burst) {
+      resultAge += dt;
+      if (resultAge > 0.45) panel = 'result';
+    }
+    if (engine.state.stage === 3) {
+      if (!cardAge && engine.state.stage3Summary.daily) {
+        ticketDay = null;
+        panel = 'receipt';
+      }
+      cardAge += dt;
+    }
     if (exitIndex !== null) {
       exitAge += dt;
       if (exitAge >= 0.18) selectDishByGlobalIndex(exitIndex);
@@ -186,13 +261,15 @@ export function createDetailScene(engine, audio, store) {
     if (lockHintTimer > 0) lockHintTimer = Math.max(0, lockHintTimer - dt);
   }
 
-  function selectDishByGlobalIndex(idx) {
+  function selectDishByGlobalIndex(idx, challenge = false) {
+    panel = null;
+    resultAge = 0;
     dishAge = cardAge = exitAge = lockHintTimer = 0;
     exitIndex = null;
     tabFrom = tabPosition;
-    engine.resetDish(idx, false);
+    engine.resetDish(idx, false, challenge);
     activeCategoryId = engine.currentDish().category || CATEGORIES[0].id;
-    engine.preloadCategory(activeCategoryId);
+    engine.preloadCategory(activeCategoryId, available);
     computeLayout();
   }
 
@@ -205,7 +282,10 @@ export function createDetailScene(engine, audio, store) {
     }
     if (hitTestRect(p, cardLayout.btnNext)) {
       audio.play('ui_tap', { volume: 0.78 });
-      exitIndex = (engine.state.dishIndex + 1) % DISHES.length;
+      exitIndex = engine.state.dishIndex;
+      do {
+        exitIndex = (exitIndex + 1) % DISHES.length;
+      } while (!available(DISHES[exitIndex]));
       return true;
     }
     return false;
@@ -218,8 +298,10 @@ export function createDetailScene(engine, audio, store) {
     if (type === 'pointerdown') {
       if (activePointerId !== null || exitIndex !== null || !app.isPointInteractive(p, 0)) return false;
       activePointerId = pid;
-      downPos = { x: p.x, y: p.y, stage: engine.state.stage, moved: false };
+      refreshDay();
+      downPos = { x: p.x, y: p.y, stage: engine.state.stage, panel, moved: false };
       audio.unlock();
+      if (panel || engine.state.result) return true;
 
       // Stage 2 swipe/drag starts immediately on pointerdown inside the dish!
       if (engine.state.stage === 2 && !hitTestAnyChrome(p)) {
@@ -259,6 +341,12 @@ export function createDetailScene(engine, audio, store) {
       const moved = start ? Math.hypot(p.x - start.x, p.y - start.y) : 0;
       if (!start || start.moved || moved >= 32 || start.stage !== engine.state.stage || !app.isPointInteractive(p, 0)) return false;
       const tapped = rect => hitTestRect(start, rect) && hitTestRect(p, rect);
+      if (start.panel !== panel) return true;
+      if (panel) {
+        panelTap(tapped);
+        return true;
+      }
+      if (engine.state.result) return true;
 
       // 1. Mute toggle
       if (tapped(muteRect)) {
@@ -271,8 +359,28 @@ export function createDetailScene(engine, audio, store) {
 
       // 2. Stage 3 Tasting Card buttons
       if (engine.state.stage === 3) {
+        if (tapped(cardLayout.receipt)) {
+          ticketDay = null;
+          panel = 'receipt';
+          return true;
+        }
         if (handleStage3Tap(p)) return true;
         return false;
+      }
+
+      if (tapped(chefRects[0])) {
+        chooseDaily();
+        return true;
+      }
+      if (tapped(chefRects[1])) {
+        month = day.slice(0, 7);
+        panel = 'calendar';
+        return true;
+      }
+      if (tapped(chefRects[2])) {
+        if (engine.state.challenge) selectDishByGlobalIndex(engine.state.dishIndex);
+        else panel = 'intro';
+        return true;
       }
 
       // 4. Cutlery switcher bar
@@ -282,7 +390,7 @@ export function createDetailScene(engine, audio, store) {
           const tool = CUTLERY[i];
           if (i < unlockedCount) {
             if (store) store.setCutlery(tool.id);
-            audio.play(tool.sfx, { volume: 0.9 });
+            audio.selectTool(tool.sfx);
             lockHintText = `已换用「${tool.name}」· ${tool.desc}`;
             lockHintTimer = 2.0;
           } else {
@@ -306,7 +414,7 @@ export function createDetailScene(engine, audio, store) {
         if (tapped(categoryRects[i])) {
           const nextCat = CATEGORIES[i].id;
           if (nextCat !== activeCategoryId) {
-            selectDishByGlobalIndex(DISHES.findIndex(x => x.category === nextCat));
+            selectDishByGlobalIndex(DISHES.findIndex(x => x.category === nextCat && available(x)));
             audio.play('ui_tap', { volume: 0.78 });
           }
           return true;
@@ -331,8 +439,8 @@ export function createDetailScene(engine, audio, store) {
         }
       }
 
-      // 8. Dish interaction (Stage 1 cracking tap, or Stage 2 tap burst)
-      if (moved < 32 && app.isPointInteractive(p, 2)) {
+      // Stage 2 is handled on down; lifting from the rim must not start a bite.
+      if (engine.state.stage === 1 && moved < 32 && app.isPointInteractive(p, 2)) {
         engine.tapDish(p.x, p.y, { allowStage2Transition: true });
         return true;
       }
@@ -342,6 +450,7 @@ export function createDetailScene(engine, audio, store) {
   }
 
   function hitTestAnyChrome(p) {
+    if (chefRects.some(r => hitTestRect(p, r))) return true;
     if (hitTestRect(p, muteRect)) return true;
     if (engine.state.stage === 2 && engine.state.oozeProgress >= 0.40 && finishStage2Rect && hitTestRect(p, finishStage2Rect)) return true;
     for (let i = 0; i < cutleryRects.length; i++) {
@@ -382,11 +491,12 @@ export function createDetailScene(engine, audio, store) {
     // 2. Top header bar
     drawMuteButton(ctx, muteRect, audio.isMuted());
 
-    const stageLabel = engine.state.stage === 1
+    const stageLabel = engine.state.filling ? `隐藏内馅 · ${engine.state.filling.name}`
+      : engine.state.challenge && engine.state.stage === 1 ? `主厨挑战 · 剩余 ${3 - engine.state.taps} 勺`
+      : d === today && engine.state.stage === 1 ? `阶段 1 · 今日限定 · 已赏味 ${padTasted}/${padTotal}`
+      : engine.state.stage === 1
       ? `阶段 1/3 · 已赏味 ${padTasted}/${padTotal}`
-      : (engine.state.stage === 2
-        ? `阶段 2/3 · ${d.stage2Title} · ${padTasted}/${padTotal}`
-        : `阶段 3/3 · 已赏味 ${padTasted}/${padTotal}`);
+      : (engine.state.stage === 2 ? `阶段 2/3 · ${d.stage2Title} · ${padTasted}/${padTotal}` : `阶段 3/3 · 已赏味 ${padTasted}/${padTotal}`);
 
     const titleMaxW = 480;
     if (engine.state.stage !== 3) {
@@ -397,13 +507,14 @@ export function createDetailScene(engine, audio, store) {
     // 3. Cutlery switcher strip (when not covered by Stage 3 card)
     if (engine.state.stage !== 3) {
       drawCutleryBar(ctx, CUTLERY, cutleryRects, engine.currentCutleryId(), unlockedCount);
+      chefBar(ctx, chefRects, today, store.state.stamps[day], engine.state.challenge);
 
       if (lockHintTimer > 0 && lockHintText) {
         const a = Math.min(1, lockHintTimer * 1.6);
         ctx.save();
         ctx.globalAlpha = a;
         const hw = 430;
-        const hy = cutleryRects[0].y + 88;
+        const hy = chefRects[0].y + 88;
         drawGlassPill(ctx, cx - hw * 0.5, hy, hw, 42, { radius: 21 });
         drawFittedText(ctx, lockHintText, cx, hy + 22, hw - 28, 21, '500', INK_PRIMARY, 'center');
         ctx.restore();
@@ -413,7 +524,7 @@ export function createDetailScene(engine, audio, store) {
     // 4. Stage 1 / Stage 2 minimalist progress hairline & whisper prompt
     const catTop = categoryRects.length ? categoryRects[0].vy : 1264;
     if (engine.state.stage === 1) {
-      const pct = Math.round(engine.state.crackedRatio * 100);
+      const pct = Math.floor(engine.state.crackedRatio * 100);
       const barY = catTop - 79;
       drawSlimProgress(
         ctx,
@@ -422,7 +533,8 @@ export function createDetailScene(engine, audio, store) {
         490,
         engine.state.crackedRatio,
         d.accentColor,
-        engine.state.combo >= 2 ? `连击 ×${engine.state.combo} · ${d.stage1Hint}` : d.stage1Hint,
+        engine.state.challenge ? '点中星心 · 三勺破壳 85%' :
+          engine.state.combo >= 2 ? `连击 ×${engine.state.combo} · ${d.stage1Hint}` : d.stage1Hint,
         `${pct}%`
       );
     } else if (engine.state.stage === 2) {
@@ -435,11 +547,11 @@ export function createDetailScene(engine, audio, store) {
         490,
         engine.state.oozeProgress,
         d.accentColor,
-        d.stage2Hint,
+        engine.state.filling ? `划开${engine.state.filling.name} · 已收入月历` : d.stage2Hint,
         `${pct}%`
       );
 
-      if (engine.state.oozeProgress < 0.08) {
+      if (engine.state.oozeProgress < 0.08 && (!engine.state.filling || engine.state.stage2Time > 2)) {
         drawSwipeGuide(ctx, engine.state.dishCX, engine.state.dishCY, engine.state.time, d.accentColor);
       }
 
@@ -466,7 +578,7 @@ export function createDetailScene(engine, audio, store) {
     }
 
     // Tasting card
-    if (engine.state.stage === 3 && engine.state.stage3Summary && cardLayout) {
+    if (!panel && engine.state.stage === 3 && engine.state.stage3Summary && cardLayout) {
       drawTastingCard(
         ctx,
         cardLayout,
@@ -479,6 +591,12 @@ export function createDetailScene(engine, audio, store) {
         store ? store.state.totalTastings : 0,
         cardAge, spring(cardAge), Math.min(1, exitAge / 0.18)
       );
+      const r = cardLayout.receipt;
+      drawGlassPill(ctx, r.x, r.y + 6, r.w, r.h - 12);
+      drawFittedText(ctx, '赏味小票  ›', cx, r.y + 44, r.w - 20, 25, '600', INK_PRIMARY);
+    }
+    if (panel) {
+      panelButtons = chefPanel(ctx, panel, engine, store, day, month, ticketDay, today);
     }
   }
 

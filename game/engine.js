@@ -1,14 +1,27 @@
-// Shared ASMR Crispy Lab engine for the 26-dish tasting studio.
+// Shared ASMR Crispy Lab engine for the 28-dish tasting studio.
 // Implements photographic Voronoi clipped-texture shattering, 30ms hit-stop, sweet-spot critical chains,
-// 85% dramatic auto-shatter finale, bespoke dish ooze interactions, and Stage 3 Tasting Card state.
+// 85% dramatic auto-shatter finale, bespoke dish ooze interactions, hidden fillings, 3-spoon challenge, and Stage 3 Tasting Card state.
 
 import { CUTLERY, DISHES, FESTIVE_FORTUNES, gradeForScore } from './config.js';
 import { createCutleryActor } from './cutlery.js';
 import { createSurface } from './surface.js';
-import { generateShellCells, isInsideShell, pointInPolygon } from './voronoi.js';
+import { drawFilling } from './chef.js';
+import { generateShellCells, pointInPolygon } from './voronoi.js';
 import { FONT_STACK, INK_PRIMARY, drawFittedText, drawGlassPill } from './ui.js';
 
 const OOZE_RES = 768;
+// Gain and minimum phrase length follow the recorded decay, not the frame rate.
+const fillingMix = {
+  ooze_scoop: [0.52, 0.41], ooze_cream: [0.78, 0.21], ooze_oil: [0.57, 0.36],
+  ooze_juice: [0.67, 0.29], ooze_matcha: [0.49, 0.54], ooze_sizzle: [0.9, 0.34],
+  ooze_jelly: [0.8, 0.22], popping: [0.72, 0.58], coin: [0.68, 0.25],
+};
+// Toasted caps baked into the opened skillet photo (640 px).
+const toastedCaps = [
+  [343, 113], [433, 165], [488, 259], [489, 357], [451, 439],
+  [373, 495], [282, 498], [197, 470], [130, 401], [124, 311],
+  [162, 224], [232, 147],
+];
 
 export function createLabEngine(audio, store) {
   const cutlery = createCutleryActor();
@@ -16,10 +29,13 @@ export function createLabEngine(audio, store) {
   // Single reusable persistent offscreen canvas for Stage 2 ooze/scoop/oil/juice/matcha trails
   // (Created ONCE at init — zero per-frame allocation, strictly compliant with C2D-17)
   const oozeCanvas = document.createElement('canvas');
+  const bites = [];
+  let biteCanvas, painted = 0;
   oozeCanvas.width = OOZE_RES;
   oozeCanvas.height = OOZE_RES;
   const oozeCtx = oozeCanvas.getContext('2d');
   let surface;
+  const mince = [];
   let shellCached = false;
   const ice = { spread: 3, kick: 1.34, stop: 0.009, pitch: 1.08 };
   const pastry = { spread: 1, kick: 0.88, stop: 0.013, pitch: 1.02 };
@@ -34,6 +50,7 @@ export function createLabEngine(audio, store) {
   bgImg.src = './assets/img/tabletop-bg.jpg';
 
   const dishImages = {};
+  const secretImages = {};
   const innerLru = [];
   const MAX_INNER_CACHE = 8;
 
@@ -71,15 +88,15 @@ export function createLabEngine(audio, store) {
     return entry;
   }
 
-  function preloadCategory(catId) {
+  function preloadCategory(catId, available) {
     for (let i = 0; i < DISHES.length; i++) {
-      if (DISHES[i].category === catId) {
+      if (DISHES[i].category === catId && (!available || available(DISHES[i]))) {
         ensureDishImages(DISHES[i].id, false);
       }
     }
   }
 
-  // Shared gameplay state for the 26-dish ASMR tasting lab
+  // Shared gameplay state for the 28-dish ASMR tasting lab
   const state = {
     dishIndex: 0,
     stage: 1,              // 1: cracking, 2: ooze climax, 3: tasting card
@@ -153,6 +170,22 @@ export function createLabEngine(audio, store) {
     return (store && store.state && store.state.selectedCutleryId) || CUTLERY[0].id;
   }
 
+  function currentTool() {
+    return CUTLERY.find(tool => tool.id === currentCutleryId());
+  }
+
+  function fillingKey() {
+    return state.filling ? DISHES.find(d => d.id === state.filling.id).oozePool : currentDish().oozePool;
+  }
+
+  function playFilling(reveal, speed = 0) {
+    const key = fillingKey();
+    const [gain, duration] = fillingMix[key];
+    audio.play(key, { layer: 'filling', volume: gain * (reveal ? 0.76 : 0.91 + speed * 0.09),
+      playbackRate: reveal ? 0.93 : 0.97 + speed * 0.09 });
+    state.oozeSoundCooldown = duration * (reveal ? 0.68 : 1 - speed * 0.12);
+  }
+
   function dishScreenRect() {
     const d = currentDish();
     const s = state.dishSize * (d.displayScale || 1.0);
@@ -184,7 +217,9 @@ export function createLabEngine(audio, store) {
   function pickSweetSpots() {
     const intact = [];
     for (let i = 0; i < state.cells.length; i++) {
-      if (state.cells[i].state !== 'broken') intact.push(i);
+      // A fragment spanning a concave gap can have its centroid off the food.
+      const cell = state.cells[i];
+      if (cell.state !== 'broken' && pointInPolygon(cell.cx, cell.cy, state.boundary)) intact.push(i);
     }
     state.sweetSpots = [];
     if (intact.length === 0) return;
@@ -211,7 +246,7 @@ export function createLabEngine(audio, store) {
     }
   }
 
-  function resetDish(dishIndex, keepAudioQuiet) {
+  function resetDish(dishIndex, keepAudioQuiet, challenge = false) {
     if (typeof dishIndex === 'number') {
       state.dishIndex = ((dishIndex % DISHES.length) + DISHES.length) % DISHES.length;
     }
@@ -220,7 +255,7 @@ export function createLabEngine(audio, store) {
     if (!keepAudioQuiet) {
       audio.stopAll();
     }
-    audio.preloadDish(d.crackPool, d.oozePool);
+    audio.preloadDish(d.crackPool, d.oozePool, currentTool().sfx);
     profile = fracture[d.crackPool] || sugar;
     shellCached = false;
     state.burst = null;
@@ -232,6 +267,7 @@ export function createLabEngine(audio, store) {
     const gen = generateShellCells(d.shell, d.cellCount, state.seedCounter + state.dishIndex * 997);
     state.cells = gen.cells;
     state.boundary = gen.boundary;
+    bites.length = painted = 0;
     state.totalArea = state.cells.reduce((acc, c) => acc + c.area, 0) || 1;
     state.brokenArea = 0;
     state.crackedRatio = 0;
@@ -239,10 +275,14 @@ export function createLabEngine(audio, store) {
     state.combo = 0;
     state.maxCombo = 0;
     state.taps = 0;
+    state.challenge = challenge;
+    state.result = null;
+    state.filling = null;
     state.critHits = 0;
     state.oozeProgress = 0;
     state.oozeDragDist = 0;
     state.oozeLastPt = null;
+    mince.length = 0;
     state.stage2Time = 0;
     state.stage3Summary = null;
     state.flyingShards = [];
@@ -312,7 +352,6 @@ export function createLabEngine(audio, store) {
           vrot: (Math.random() - 0.5) * 6,
         });
       }
-      audio.play('coin', { volume: 0.92 });
     } else if (d.oozeType === 'popping_egg') {
       // 28 vivid pastel rainbow popping candy crystals continuously bouncing & crackling!
       const colors = ['#FF6B8B', '#5EC8F2', '#FFD952', '#6BE0A8', '#C68BFF', '#FFA658'];
@@ -332,7 +371,7 @@ export function createLabEngine(audio, store) {
           excited: 0.55,
         });
       }
-      state.poppingSoundTimer = 0.08;
+      state.poppingSoundTimer = 0.78;
     } else if (d.oozeType === 'guoba' || d.oozeType === 'truffle_soup') {
       // Simmering golden crab roe broth or creamy truffle velouté bubbles
       for (let i = 0; i < 14; i++) {
@@ -382,14 +421,35 @@ export function createLabEngine(audio, store) {
       state.burst.detail = true;
       return;
     }
-    audio.stopAll();
     oozeCtx.clearRect(0, 0, OOZE_RES, OOZE_RES);
     if (!surface) surface = createSurface(oozeCtx, OOZE_RES);
-    surface.reset(currentDish().oozeType);
+    const dish = currentDish();
+    if (dish.shell.innerOutline) {
+      state.boundary = dish.shell.innerOutline.map(([x, y]) => ({ x: x / 100, y: y / 100 }));
+    }
+    if (dish.id === 'smores') {
+      // The final wave carries away part of the rim, not just the centre.
+      for (const i of [0, 4, 8]) {
+        const [x, y] = toastedCaps[i];
+        chipEdge(x / 640, y / 640, false);
+      }
+    }
+    if (state.filling) {
+      const f = state.filling;
+      if (!secretImages[f.id]) {
+        const image = new Image();
+        image.src = f.src;
+        secretImages[f.id] = image;
+      }
+      store.discover(f, dish.id);
+      audio.play('crown_chime', { volume: 0.36 });
+    }
+    surface.reset(state.filling ? state.filling.id : dish.oozeType);
     state.stage = 2;
     state.stage2Time = 0;
     state.oozeProgress = 0;
     initStage2Actors();
+    playFilling(true);
   }
 
   function setDishAnchor(cx, cy, dishSize) {
@@ -401,7 +461,7 @@ export function createLabEngine(audio, store) {
     cutlery.setRestAnchor(cx, cy, r);
   }
 
-  function spawnFlyingShard(cell, impulseX, impulseY, power) {
+  function spawnFlyingShard(cell, impulseX, impulseY, power, layer = 'intact') {
     const r = dishScreenRect();
     const sc = normToScreen(cell.cx, cell.cy);
     const dx = sc.x - impulseX;
@@ -411,6 +471,7 @@ export function createLabEngine(audio, store) {
     const speed = (150 + Math.random() * 220) * (power || 1) * profile.kick;
 
     state.flyingShards.push({
+      layer,
       poly: cell.poly,
       cx: cell.cx,
       cy: cell.cy,
@@ -537,18 +598,21 @@ export function createLabEngine(audio, store) {
     const duration = profile === ice ? 0.085 : profile === hard ? 0.145 : 0.12;
     state.burst = { queue, sx, sy, duration, elapsed: 0, detail: enterStage2, second: false };
     state.sweetSpots = [];
-    audio.play('shell_burst', { volume: 0.82 });
+    // Prime the surprise filling while the final strike is still a user gesture.
+    state.filling = drawFilling(currentDish());
+    if (state.filling) {
+      audio.preloadDish(currentDish().crackPool, fillingKey(), currentTool().sfx);
+      audio.unlock();
+    }
     vibrate('heavy');
   }
 
   function advanceBurst(dt) {
     const b = state.burst;
-    const d = currentDish();
     b.elapsed += dt;
     const p = b.elapsed / b.duration;
     if (!b.second && p >= 0.42) {
       b.second = true;
-      audio.play(d.crackPool, { playbackRate: 1.16, volume: 0.67 });
       state.flashAlpha = 0.18;
       spawnCrumbs(b.sx, b.sy, 22, 1.32);
     }
@@ -572,19 +636,13 @@ export function createLabEngine(audio, store) {
   }
 
   function tapDish(sx, sy, opts) {
-    if (state.burst) return false;
+    if (state.burst || state.result) return false;
     const options = opts || {};
     const allowStage2Transition = Boolean(options.allowStage2Transition);
     const d = currentDish();
     const norm = screenToNorm(sx, sy);
 
-    // Check if tap is anywhere near the dish/shell
-    if (!isInsideShell(d.shell, norm.x, norm.y)) {
-      const distCenter = Math.hypot(norm.x - d.shell.cx, norm.y - d.shell.cy);
-      if (distCenter > Math.max(d.shell.rx, d.shell.ry) * 1.18) {
-        return false;
-      }
-    }
+    if (!pointInPolygon(norm.x, norm.y, state.boundary)) return false;
 
     audio.unlock();
     state.hasEverTapped = true;
@@ -606,6 +664,7 @@ export function createLabEngine(audio, store) {
     shellCached = false;
     cutlery.strikeAt(sx, sy, profile.kick);
     state.taps += 1;
+    if (d.id === 'smores') chipEdge(norm.x, norm.y, false);
 
     // Find closest unbroken cell (prefer exact polygon hit, fallback to nearest intact centroid)
     let hitIdx = -1;
@@ -636,7 +695,8 @@ export function createLabEngine(audio, store) {
       const spCell = state.cells[spIdx];
       if (!spCell || spCell.state === 'broken') continue;
       const spScreen = normToScreen(spCell.cx, spCell.cy);
-      if (spIdx === hitIdx || Math.hypot(sx - spScreen.x, sy - spScreen.y) <= 64) {
+      const distance = Math.hypot(sx - spScreen.x, sy - spScreen.y);
+      if (state.challenge ? distance <= 41 : spIdx === hitIdx || distance <= 64) {
         hitSweetIdx = spIdx;
         break;
       }
@@ -657,26 +717,33 @@ export function createLabEngine(audio, store) {
       state.critHits += 1;
       if (state.combo > state.maxCombo) state.maxCombo = state.combo;
 
-      // Chain-reaction radial shatter: break target + up to 3–4 connected intact neighbors!
+      // A precise challenge hit propagates through real cells covering at least
+      // 29% of the shell. Three well-placed taps always cross 85%, for any seed.
+      const waveEnd = state.brokenArea + state.totalArea * 0.29;
       breakCell(primaryCell, impactScreen.x, impactScreen.y, 1.25);
-      const chainCap = Math.min(5, 2 + profile.spread + Math.floor(state.combo * 0.5));
-      let chained = 0;
-      const candidates = primaryCell.neighbors.slice().sort(() => Math.random() - 0.5);
-      for (let i = 0; i < candidates.length && chained < chainCap; i++) {
-        const nb = state.cells[candidates[i]];
-        if (nb && nb.state !== 'broken') {
-          breakCell(nb, impactScreen.x, impactScreen.y, 1.12);
-          chained++;
+      if (state.challenge) {
+        const distance = c => Math.hypot(c.cx - primaryCell.cx, c.cy - primaryCell.cy);
+        const wave = state.cells.filter(c => c.state !== 'broken').sort((a, b) => distance(a) - distance(b));
+        for (const cell of wave) {
+          if (state.brokenArea >= waveEnd) break;
+          breakCell(cell, impactScreen.x, impactScreen.y, 1.12);
+        }
+      } else {
+        const chainCap = Math.min(5, 2 + profile.spread + Math.floor(state.combo * 0.5));
+        let chained = 0;
+        const candidates = primaryCell.neighbors.slice().sort(() => Math.random() - 0.5);
+        for (let i = 0; i < candidates.length && chained < chainCap; i++) {
+          const nb = state.cells[candidates[i]];
+          if (nb && nb.state !== 'broken') {
+            breakCell(nb, impactScreen.x, impactScreen.y, 1.12);
+            chained++;
+          }
         }
       }
       spawnCrumbs(impactScreen.x, impactScreen.y, 18, 1.25);
       state.ripples.push({ x: impactScreen.x, y: impactScreen.y, r: 16, maxR: 155, alpha: 0.78, color: d.crackGlowColor });
       state.flashAlpha = 0.16;
 
-      // Rising crisp pitch with combo!
-      const pitch = Math.min(1.22, profile.pitch + (state.combo - 1) * 0.044);
-      audio.play(d.crackPool, { comboStep: state.combo, playbackRate: pitch, volume: 0.94 });
-      audio.play('crit', { comboStep: state.combo, playbackRate: Math.min(1.22, 0.96 + state.combo * 0.04), volume: 0.72 });
       vibrate('medium');
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2;
@@ -686,7 +753,9 @@ export function createLabEngine(audio, store) {
           size: 2 + Math.random() * 5, color: '#fff5ce', life: 0, maxLife: 0.4 });
       }
 
-      addCallout(`完美脆裂 ×${state.combo}`, state.dishCX, state.dishCY - state.dishSize * 0.43, d.accentColor);
+      // Replace the previous count rather than pushing it into the chef controls.
+      state.callouts.length = 0;
+      addCallout(`完美脆裂 ×${state.combo}`, state.dishCX, state.dishCY - state.dishSize * 0.40, d.accentColor);
     } else {
       state.combo = 0;
       // Normal tap breaks the tapped cell + 1 small neighbor if already cracked, super smooth & responsive
@@ -701,16 +770,20 @@ export function createLabEngine(audio, store) {
       }
       spawnCrumbs(sx, sy, 10, 0.9);
       state.ripples.push({ x: sx, y: sy, r: 12, maxR: 92, alpha: 0.55, color: d.crackGlowColor });
-      const utensilPitch = currentCutleryId() === 'wood' ? 0.91 : (currentCutleryId() === 'gold' ? 1.06 : (currentCutleryId() === 'jade' ? 1.03 : 1.0));
-      audio.play(d.crackPool, { playbackRate: utensilPitch * profile.pitch, volume: 0.88 });
       vibrate('light');
     }
 
     state.crackedRatio = Math.min(1, state.brokenArea / state.totalArea);
+    const pitch = Math.min(1.22, profile.pitch + Math.max(0, state.combo - 1) * 0.044);
+    audio.strike(currentTool(), d.crackPool, pitch, state.combo, state.crackedRatio >= 0.85);
 
     // 85% threshold -> dramatic full-shell burst finale (never stuck hunting 99% crumbs!)
     if (state.crackedRatio >= 0.85) {
+      if (state.challenge) state.result = { won: true, ratio: state.crackedRatio };
       triggerFullShellBurst(impactScreen.x, impactScreen.y, allowStage2Transition);
+    } else if (state.challenge && state.taps >= 3) {
+      state.result = { won: false, ratio: state.crackedRatio };
+      state.sweetSpots = [];
     } else {
       // Refresh sweet spots if any were shattered
       const remainingValid = state.sweetSpots.filter((idx) => state.cells[idx] && state.cells[idx].state !== 'broken');
@@ -723,15 +796,96 @@ export function createLabEngine(audio, store) {
     return true;
   }
 
-  // ---- STAGE 2: 4 BESPOKE DISH-SPECIFIC OOZE INTERACTIONS ----
+  // Some opened photos retain browned pastry or toasted sugar around the edge.
+  // Lift a local flake and expose a sample of the same dish's softer centre.
+  function chipEdge(x, y, lift, tap = false) {
+    const dish = currentDish();
+    const s = dish.shell;
+    const skillet = dish.id === 'smores';
+    const u = (x - s.cx) / s.rx;
+    const v = (y - s.cy + (s.bend || 0) * (x - s.cx) ** 2) / s.ry;
+    const depth = s.shape === 'roundrect' ? Math.max(Math.abs(u), Math.abs(v)) : Math.hypot(u, v);
+    if (depth < 0.66 || bites.length >= 48) return;
+    let cx = x, cy = y;
+    let radius = Math.min(0.059, s.rx * 0.24, s.ry * 0.24);
+    if (skillet) {
+      let best = Infinity;
+      for (const [px, py] of toastedCaps) {
+        const dist = Math.hypot(x - px / 640, y - py / 640);
+        if (dist < best) {
+          best = dist;
+          cx = px / 640;
+          cy = py / 640;
+        }
+      }
+      radius = 0.084;
+    }
+    const previous = bites.find(b => Math.hypot(b.cx - cx, b.cy - cy) < radius * 0.86);
+    if (previous) {
+      if (!tap) return;
+      previous.radius = Math.min(radius * 1.4, previous.radius + radius * 0.24);
+      painted = 0;
+    } else {
+      bites.push({ cx, cy, radius });
+    }
+    if (!lift) return;
+    const hit = normToScreen(x, y);
+    spawnCrumbs(hit.x, hit.y, skillet ? 13 : 6, 0.62);
+    // Keep the flying texture on the food side even at the very lip of a pan.
+    const flake = [];
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const r = radius * (0.28 + Math.random() * 0.24);
+      flake.push({
+        x: s.cx + (cx - s.cx) * 0.9 + Math.cos(a) * r,
+        y: s.cy + (cy - s.cy) * 0.9 + Math.sin(a) * r,
+      });
+    }
+    if (flake.every(p => pointInPolygon(p.x, p.y, state.boundary))) {
+      spawnFlyingShard({ cx, cy, poly: flake }, hit.x, hit.y, 0.66, 'inner');
+    }
+  }
+
+  function drawBites(ctx, r, image, shell) {
+    if (!bites.length) return;
+    if (!biteCanvas) {
+      biteCanvas = document.createElement('canvas');
+      biteCanvas.width = biteCanvas.height = OOZE_RES;
+    }
+    if (painted < bites.length) {
+      const layer = biteCanvas.getContext('2d');
+      layer.clearRect(0, 0, OOZE_RES, OOZE_RES);
+      layer.save();
+      for (const b of bites) {
+        const radius = b.radius * OOZE_RES;
+        const x = b.cx * OOZE_RES, y = b.cy * OOZE_RES;
+        const mask = layer.createRadialGradient(x, y, 0, x, y, radius * 1.28);
+        mask.addColorStop(0, '#fff');
+        mask.addColorStop(0.55, '#fff');
+        mask.addColorStop(1, 'rgba(255,255,255,0)');
+        layer.fillStyle = mask;
+        layer.fillRect(x - radius * 1.3, y - radius * 1.3, radius * 2.6, radius * 2.6);
+      }
+      // One continuous magnified filling across adjacent bites, with soft joins.
+      layer.globalCompositeOperation = 'source-in';
+      const zoom = shell.bend ? 3.8 : 2.15;
+      const sampleY = shell.bend ? shell.cy + 0.03 : shell.cy;
+      layer.drawImage(image, shell.cx * OOZE_RES * (1 - zoom), sampleY * OOZE_RES * (1 - zoom),
+        OOZE_RES * zoom, OOZE_RES * zoom);
+      layer.restore();
+      painted = bites.length;
+    }
+    ctx.drawImage(biteCanvas, r.x, r.y, r.size, r.size);
+  }
+
   function beginOozeDrag(sx, sy) {
     if (state.stage !== 2) return false;
     const d = currentDish();
     const norm = screenToNorm(sx, sy);
-    if (!isInsideShell(d.shell, norm.x, norm.y)) return false;
+    if (!pointInPolygon(norm.x, norm.y, state.boundary)) return false;
 
     audio.unlock();
-    cutlery.startDrag(sx, sy, d.id);
+    cutlery.startDrag(sx, sy, state.filling ? state.filling.id : d.id);
     state.oozeLastPt = { sx, sy, nx: norm.x, ny: norm.y, time: performance.now(), inside: true };
     applyOozeAt(sx, sy, 18, true);
     return true;
@@ -739,16 +893,16 @@ export function createLabEngine(audio, store) {
 
   function moveOozeDrag(sx, sy) {
     if (state.stage !== 2 || !state.oozeLastPt) return false;
-    const d = currentDish();
     const norm = screenToNorm(sx, sy);
     const dx = sx - state.oozeLastPt.sx;
     const dy = sy - state.oozeLastPt.sy;
     const dist = Math.hypot(dx, dy);
     if (dist < 4) return false;
 
-    const inside = isInsideShell(d.shell, norm.x, norm.y);
+    const inside = pointInPolygon(norm.x, norm.y, state.boundary);
     const next = { sx, sy, nx: norm.x, ny: norm.y, time: performance.now(), inside };
     if (inside) {
+      chipEdge(norm.x, norm.y, true);
       cutlery.moveDrag(sx, sy, dist * 16);
       if (state.oozeLastPt.inside) applyOozeStroke(state.oozeLastPt, next, dist);
       else surface.trace(next, next, 16);
@@ -763,6 +917,22 @@ export function createLabEngine(audio, store) {
   }
 
   function garnish(type, sx, sy, tap) {
+    if (type === 'eggplant') {
+      if (tap) spawnCrumbs(sx, sy, 5, 0.34);
+      state.oozeParticles.push({ type: 'juice_drop', x: sx, y: sy,
+        vx: Math.random() * 80 - 40, vy: -60 - Math.random() * 50,
+        r: 2 + Math.random() * 4, color: '#9C4816', life: 0, maxLife: 0.3 });
+      return;
+    }
+    if (type === 'guobaorou') {
+      if (tap) spawnCrumbs(sx, sy, 7, 0.48);
+      for (let i = 0; i < (tap ? 7 : 1); i++) {
+        state.oozeParticles.push({ type: 'juice_drop', x: sx, y: sy,
+          vx: Math.random() * 175 - 87, vy: -45 - Math.random() * 115,
+          r: 1.5 + Math.random() * 4, color: '#E69A27', life: 0, maxLife: 0.34 + Math.random() * 0.19 });
+      }
+      return;
+    }
     if (type === 'magnum') {
       spawnCrumbs(sx, sy, tap ? 7 : 2, 0.52);
       state.oozeParticles.push({ type: 'mist', x: sx, y: sy, vx: Math.random() * 42 - 21,
@@ -795,7 +965,8 @@ export function createLabEngine(audio, store) {
   function applyOozeAt(sx, sy, distCredit, isTapBurst) {
     const d = currentDish();
     const norm = screenToNorm(sx, sy);
-    if (!isInsideShell(d.shell, norm.x, norm.y)) return;
+    if (!pointInPolygon(norm.x, norm.y, state.boundary)) return;
+    chipEdge(norm.x, norm.y, true, true);
 
     const point = { nx: norm.x, ny: norm.y };
     surface.trace(point, point, 16);
@@ -1005,7 +1176,7 @@ export function createLabEngine(audio, store) {
       }
     }
 
-    advanceOozeProgress(distCredit, sx, sy);
+    advanceOozeProgress(distCredit);
   }
 
   function checkGaletteCrownHit(nx, ny) {
@@ -1106,7 +1277,34 @@ export function createLabEngine(audio, store) {
     const d = currentDish();
     surface.trace(from, to, to.time - from.time);
     if (Math.random() < 0.56) garnish(d.oozeType, to.sx, to.sy, false);
-    if (d.oozeType === 'lamb' || d.oozeType === 'banana') {
+    if (d.oozeType === 'eggplant') {
+      const dx = to.nx - from.nx, dy = to.ny - from.ny;
+      const distance = Math.hypot(dx, dy);
+      for (const bit of mince) {
+        const pull = Math.max(0, 1 - Math.hypot(bit.x - from.nx, bit.y - from.ny) / 0.07);
+        const x = bit.x + dx * pull, y = bit.y + dy * pull;
+        if (pull && pointInPolygon(x, y, state.boundary)) {
+          bit.x = x;
+          bit.y = y;
+          bit.angle += distance * 12;
+        }
+      }
+      if (Math.random() < distance * 48) {
+        const side = (Math.random() - 0.5) * 0.052 / distance;
+        if (mince.length >= 40) mince.shift();
+        mince.push({ x: to.nx - dy * side, y: to.ny + dx * side, angle: Math.random() * 6,
+          size: 0.016 + Math.random() * 0.015, scallion: Math.random() < 0.19 });
+      }
+    } else if (d.oozeType === 'guobaorou') {
+      const last = state.caramelStrands[state.caramelStrands.length - 1];
+      if (!last || last.life > 0.18 || Math.hypot(last.x2 - from.sx, last.y2 - from.sy) > 8) {
+        state.caramelStrands.push({ x1: from.sx, y1: from.sy, x2: to.sx, y2: to.sy,
+          life: 0, maxLife: 0.44 });
+      } else {
+        last.x2 = to.sx;
+        last.y2 = to.sy;
+      }
+    } else if (d.oozeType === 'lamb' || d.oozeType === 'banana') {
       const milk = d.oozeType === 'lamb';
       const last = state.caramelStrands[state.caramelStrands.length - 1];
       if (!last || last.life > 0.16) {
@@ -1404,26 +1602,28 @@ export function createLabEngine(audio, store) {
         });
       }
     } else if (d.oozeType === 'smores') {
-      // American S'mores Skillet: elastic snow-white stretchy marshmallow webs + molten chocolate swirls!
-      // Pull abundant elastic snow-white marshmallow strands + dark chocolate ribbon!
-      if (Math.random() < 0.88) {
+      const last = state.caramelStrands[state.caramelStrands.length - 1];
+      if (!last || last.life > 0.32 || Math.hypot(from.sx - last.x2, from.sy - last.y2) > 12) {
         state.caramelStrands.push({
-          x1: from.sx + (Math.random() - 0.5) * 14,
-          y1: from.sy + (Math.random() - 0.5) * 14,
+          x1: from.sx,
+          y1: from.sy,
           x2: to.sx,
           y2: to.sy,
           life: 0,
           maxLife: 0.92,
-          color: Math.random() < 0.78 ? 'rgba(255, 254, 250, 0.94)' : 'rgba(72, 30, 12, 0.82)',
+          color: 'rgba(255, 254, 250, 0.94)',
           width: 4.4,
         });
+      } else {
+        last.x2 = to.sx;
+        last.y2 = to.sy;
       }
     }
 
-    advanceOozeProgress(screenDist, to.sx, to.sy);
+    advanceOozeProgress(screenDist, Math.min(1, screenDist / Math.max(1, to.time - from.time)));
   }
 
-  function advanceOozeProgress(deltaDist, sx, sy) {
+  function advanceOozeProgress(deltaDist, speed = 0) {
     const d = currentDish();
     state.oozeDragDist += deltaDist;
     const needed = d.oozeDistance || (['juice', 'peach_jelly', 'wax_candy', 'choux'].includes(d.oozeType) ? 440 : 720);
@@ -1450,10 +1650,9 @@ export function createLabEngine(audio, store) {
       discoverGaletteCrown();
     }
 
-    if (state.oozeSoundCooldown <= 0) {
-      audio.play(d.oozePool, { volume: 0.86, playbackRate: 0.94 + Math.random() * 0.14 });
+    if (state.oozeSoundCooldown <= 0 && state.oozeProgress < 1) {
+      playFilling(false, speed);
       vibrate('light');
-      state.oozeSoundCooldown = d.oozeType === 'popping_egg' ? 0.32 : 0.24;
     }
 
     if (state.oozeProgress >= 1.0 && state.stage === 2) {
@@ -1473,7 +1672,7 @@ export function createLabEngine(audio, store) {
     const perfection = Math.min(100, Math.round(68 + (state.critHits / Math.max(1, state.taps)) * 38 + Math.min(14, state.maxCombo * 3)));
     const oozeScore = Math.max(82, Math.min(100, Math.round(80 + state.oozeProgress * 20)));
     const grade = gradeForScore(perfection, state.maxCombo);
-    const newlyUnlocked = store ? store.recordTasting(d.id, state.maxCombo) : null;
+    const receipt = store.recordTasting(d.id, state.maxCombo, grade, state.filling, state.challenge);
 
     audio.stopAll();
     state.stage = 3;
@@ -1483,7 +1682,9 @@ export function createLabEngine(audio, store) {
       maxCombo: state.maxCombo,
       oozeScore,
       grade,
-      newlyUnlocked,
+      ...receipt,
+      filling: state.filling,
+      won: state.challenge,
       fortune: d.oozeType === 'gold_ingot' ? state.fortuneSlip : null,
       crownFound: Boolean(d.oozeType === 'galette' && state.galetteCrown && state.galetteCrown.found),
     };
@@ -1718,8 +1919,9 @@ export function createLabEngine(audio, store) {
       // 3. Popping Candy Egg: 28 continuously hopping rainbow crystals + periodic CC0 crackle!
       if (state.poppingGrains.length > 0) {
         state.poppingSoundTimer -= dt;
-        if (state.poppingSoundTimer <= 0) {
-          audio.play('popping', { volume: 0.72, playbackRate: 0.94 + Math.random() * 0.16 });
+        if (state.poppingSoundTimer <= 0 && state.oozeSoundCooldown <= 0 && !state.filling && !state.result) {
+          audio.play('popping', { layer: 'filling', volume: 0.46, playbackRate: 0.94 + Math.random() * 0.16 });
+          state.oozeSoundCooldown = 0.4;
           state.poppingSoundTimer = 0.58 + Math.random() * 0.45;
         }
         for (let i = 0; i < state.poppingGrains.length; i++) {
@@ -1966,7 +2168,19 @@ export function createLabEngine(audio, store) {
 
     // 2. Draw Inner Ooze Base Photo (includes intact outer ceramic/wood plate rim seamlessly!)
     if (innerReady) {
+      ctx.save();
+      if (d.shell.innerOutline && state.stage === 1 && intactReady) {
+        ctx.drawImage(imgs.intact, r.x, r.y, r.size, r.size);
+        traceNormPoly(ctx, state.boundary, r.x, r.y, r.size);
+        ctx.clip();
+      }
       ctx.drawImage(imgs.inner, r.x, r.y, r.size, r.size);
+      if (state.stage === 1 && bites.length) {
+        traceNormPoly(ctx, state.boundary, r.x, r.y, r.size);
+        ctx.clip();
+        drawBites(ctx, r, imgs.inner, d.shell);
+      }
+      ctx.restore();
     } else if (intactReady) {
       ctx.drawImage(imgs.intact, r.x, r.y, r.size, r.size);
     }
@@ -1976,7 +2190,61 @@ export function createLabEngine(audio, store) {
       ctx.save();
       traceNormPoly(ctx, state.boundary, r.x, r.y, r.size);
       ctx.clip();
+      if (innerReady) drawBites(ctx, r, imgs.inner, d.shell);
+      if (state.filling) {
+        const image = secretImages[state.filling.id];
+        if (image.complete && image.naturalWidth) {
+          const center = normToScreen(d.shell.cx, d.shell.cy);
+          const radius = Math.min(d.shell.rx, d.shell.ry) * r.size * 0.82;
+          const reveal = 1 - Math.pow(Math.max(0, 1 - state.stage2Time * 3), 3);
+          const size = radius * (0.7 + 0.3 * reveal);
+          ctx.globalAlpha = reveal;
+          ctx.drawImage(image, center.x - size, center.y - size, size * 2, size * 2);
+          ctx.globalAlpha = 1;
+        }
+      }
       ctx.drawImage(oozeCanvas, r.x, r.y, r.size, r.size);
+      // Sample real mince and scallion from the aligned 640px filling photo.
+      if (innerReady && d.id === 'eggplant') {
+        for (const bit of mince) {
+          const w = bit.size * r.size;
+          ctx.save();
+          ctx.translate(r.x + r.size * bit.x, r.y + r.size * bit.y);
+          ctx.rotate(bit.angle);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, w * 0.48, w * (bit.scallion ? 0.29 : 0.43), 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(imgs.inner, bit.scallion ? 286 : 244, bit.scallion ? 244 : 155,
+            14, 13, -w / 2, -w / 2, w, w);
+          ctx.restore();
+        }
+      }
+      if (d.id === 'guobaorou') {
+        // Short grain bundles fan out from the tear and snap back as the glaze settles.
+        for (const st of state.caramelStrands) {
+          const dx = st.x2 - st.x1, dy = st.y2 - st.y1;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const fade = Math.min(1, (st.maxLife - st.life) * 5);
+          ctx.save();
+          ctx.translate(st.x1, st.y1);
+          ctx.rotate(Math.atan2(dy, dx));
+          ctx.globalAlpha = fade * 0.86;
+          ctx.lineCap = 'round';
+          for (let i = -2; i <= 2; i++) {
+            const end = len * fade * (0.98 - 0.08 * Math.abs(i));
+            ctx.beginPath();
+            ctx.moveTo(0, i * 3);
+            ctx.quadraticCurveTo(end * 0.52, i * 6 - 3, end, i * 1.7);
+            ctx.strokeStyle = 'rgba(108,49,16,.56)';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+            ctx.strokeStyle = i % 2 ? '#F5C999' : '#FFF1D7';
+            ctx.lineWidth = 2.3;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
 
       // 3a. Guoba & Truffle Soup simmering broth bubbles
       for (let i = 0; i < state.guobaBubbles.length; i++) {
@@ -2264,7 +2532,7 @@ export function createLabEngine(audio, store) {
     ctx.restore(); // End dish recoil/shake group
 
     // 7. Caramel / Matcha / Basque Cheese / S'mores Marshmallow stretchy silk strands (Stage 2)
-    for (let i = Math.max(0, state.caramelStrands.length - 2); i < state.caramelStrands.length; i++) {
+    for (let i = Math.max(0, state.caramelStrands.length - 2); d.id !== 'guobaorou' && i < state.caramelStrands.length; i++) {
       const st = state.caramelStrands[i];
       const a = Math.max(0, 1 - st.life / st.maxLife);
       ctx.save();
@@ -2424,7 +2692,8 @@ export function createLabEngine(audio, store) {
     for (let i = 0; i < state.flyingShards.length; i++) {
       const sh = state.flyingShards[i];
       const shImgs = dishImages[sh.dishId];
-      if (!shImgs || !shImgs.intact || !shImgs.intact.complete || !(shImgs.intact.naturalWidth > 0)) continue;
+      const texture = shImgs && shImgs[sh.layer];
+      if (!texture || !texture.complete || !texture.naturalWidth) continue;
       const or = sh.originRect;
       const pivotX = or.x + sh.cx * or.size;
       const pivotY = or.y + sh.cy * or.size;
@@ -2457,7 +2726,7 @@ export function createLabEngine(audio, store) {
       // Clipped real food shell photograph!
       traceNormPoly(ctx, sh.poly, or.x, or.y, or.size);
       ctx.clip();
-      ctx.drawImage(shImgs.intact, or.x, or.y, or.size, or.size);
+      ctx.drawImage(texture, or.x, or.y, or.size, or.size);
       ctx.restore();
 
       // Bright edge glint
